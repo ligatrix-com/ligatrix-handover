@@ -1,0 +1,15 @@
+{
+  "name": "corvane-order-desk",
+  "version": "2.4.0",
+  "private": true,
+  "description": "Order desk service for Corvane Supply Co. (a fictional distributor used in this demo).",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test",
+    "restore": "node scripts/restore.mjs ../data"
+  }
+}

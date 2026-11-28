@@ -1,0 +1,15 @@
+{
+  "steps": [
+    {
+      "name": "Run the system's own tests",
+      "cwd": "code",
+      "run": ["node", "--test"]
+    },
+    {
+      "name": "Restore the data export and match its totals",
+      "cwd": "code",
+      "run": ["node", "scripts/restore.mjs", "../data", "var/store"],
+      "expect": { "stdout": "matches the export" }
+    }
+  ]
+}

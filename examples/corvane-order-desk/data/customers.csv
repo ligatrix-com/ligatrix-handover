@@ -1,0 +1,13 @@
+customer_id,name,city
+C-0001,Grocery account 01 (demo),Columbus
+C-0002,Hardware account 02 (demo),Dayton
+C-0003,Bakery account 03 (demo),Toledo
+C-0004,Office account 04 (demo),Akron
+C-0005,Garden account 05 (demo),Cincinnati
+C-0006,Pharmacy account 06 (demo),Cleveland
+C-0007,Cafe account 07 (demo),Columbus
+C-0008,Auto parts account 08 (demo),Dayton
+C-0009,School account 09 (demo),Toledo
+C-0010,Restaurant account 10 (demo),Akron
+C-0011,Clinic account 11 (demo),Cincinnati
+C-0012,Print account 12 (demo),Cleveland
