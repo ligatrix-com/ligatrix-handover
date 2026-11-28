@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="640" viewBox="0 0 1200 640" role="img" aria-labelledby="title desc">
+  <title id="title">A handover package and the three commands that prove it</title>
+  <desc id="desc">Left: the files a client receives in one sealed package. Right: the package being sealed, verified, restored by its drill, and a changed file being refused.</desc>
+  <style>
+    .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; }
+    .h { font-size: 15px; font-weight: 600; fill: #0a2540; letter-spacing: .2px; }
+    .file { font-size: 15px; fill: #0a2540; }
+    .dir { font-size: 15px; fill: #533afd; font-weight: 600; }
+    .note { font-size: 13.5px; fill: #50617a; }
+    .seal { font-size: 15px; fill: #0a2540; font-weight: 600; }
+    .t { font-size: 13.5px; fill: #c9d6ea; }
+    .p { fill: #7f8fa8; }
+    .ok { fill: #4ade80; }
+    .bad { fill: #f87171; }
+    .dim { fill: #7f8fa8; }
+    .w { fill: #ffffff; font-weight: 600; }
+  </style>
+  <rect width="1200" height="640" fill="#f6f9fc"/>
+
+  <!-- the package -->
+  <rect x="32" y="32" width="512" height="576" rx="12" fill="#ffffff" stroke="#e3e8ee"/>
+  <text x="60" y="72" class="sans h">What the client receives</text>
+  <text x="60" y="94" class="sans note">One sealed package, opened with tar on any machine.</text>
+  <line x1="60" y1="114" x2="516" y2="114" stroke="#e3e8ee"/>
+
+  <g class="mono">
+    <text x="60" y="148" class="dir">corvane-order-desk/</text>
+    <text x="84" y="182" class="file">HANDOVER.md</text>
+    <text x="84" y="216" class="dir">code/</text>
+    <text x="84" y="250" class="dir">data/</text>
+    <text x="84" y="284" class="dir">docs/</text>
+    <text x="104" y="312" class="file">architecture.md</text>
+    <text x="104" y="338" class="file">runbook.md</text>
+    <text x="104" y="364" class="file">access-transfer.md</text>
+    <text x="104" y="390" class="file">dependencies.md</text>
+    <text x="104" y="416" class="dir">decisions/</text>
+    <text x="84" y="450" class="dir">checklists/</text>
+    <text x="84" y="484" class="file">drill.json</text>
+    <text x="84" y="532" class="seal">MANIFEST.sha256</text>
+    <text x="84" y="566" class="seal">handover.json</text>
+  </g>
+  <g class="sans note">
+    <text x="300" y="182">what it is, who owns it now</text>
+    <text x="300" y="216">the source, with its tests</text>
+    <text x="300" y="250">every record, with its totals</text>
+    <text x="300" y="312">how the parts fit</text>
+    <text x="300" y="338">run, deploy, back up, restore</text>
+    <text x="300" y="364">every account, moved over</text>
+    <text x="300" y="390">every library, its licence</text>
+    <text x="300" y="416">why it is built this way</text>
+    <text x="300" y="450">what was verified</text>
+    <text x="300" y="484">how to bring it back</text>
+    <text x="300" y="532">a SHA-256 for every file</text>
+    <text x="300" y="566">the seal on the manifest</text>
+  </g>
+  <line x1="60" y1="506" x2="516" y2="506" stroke="#e3e8ee" stroke-dasharray="4 4"/>
+
+  <!-- the proof -->
+  <rect x="576" y="32" width="592" height="576" rx="12" fill="#0a2540"/>
+  <circle cx="604" cy="58" r="5" fill="#3c5172"/>
+  <circle cx="622" cy="58" r="5" fill="#3c5172"/>
+  <circle cx="640" cy="58" r="5" fill="#3c5172"/>
+  <g class="mono t">
+    <text x="604" y="104"><tspan class="p">$ </tspan><tspan class="w">handover pack</tspan> corvane-order-desk --out desk.tgz</text>
+    <text x="604" y="128"><tspan class="ok">✓</tspan> Sealed Corvane order desk: 18 files, 22.7 KB</text>
+    <text x="604" y="150" class="dim">&#160;&#160;archive desk.tgz, 9.7 KB (sha256 fd273d3f15…)</text>
+
+    <text x="604" y="198"><tspan class="p">$ </tspan><tspan class="w">handover verify</tspan> desk.tgz</text>
+    <text x="604" y="222"><tspan class="ok">✓</tspan> all 18 files match their checksums</text>
+
+    <text x="604" y="270"><tspan class="p">$ </tspan><tspan class="w">handover drill</tspan> desk.tgz</text>
+    <text x="604" y="294">Restore drill: desk.tgz</text>
+    <text x="604" y="316">&#160;&#160;<tspan class="ok">✓</tspan> Run the system's own tests</text>
+    <text x="604" y="338">&#160;&#160;<tspan class="ok">✓</tspan> Restore the data export and match its totals</text>
+    <text x="604" y="362"><tspan class="ok">Drill passed:</tspan> restored into a clean folder,</text>
+    <text x="604" y="384">18 files verified, 2 steps passed.</text>
+
+    <text x="604" y="432" class="dim"># one order is added to the sealed data</text>
+    <text x="604" y="456"><tspan class="p">$ </tspan><tspan class="w">handover verify</tspan> corvane-order-desk</text>
+    <text x="604" y="480"><tspan class="bad">✗</tspan> corvane-order-desk does not match its manifest</text>
+    <text x="604" y="502">&#160;&#160;<tspan class="bad">changed</tspan>&#160;&#160;data/orders.csv</text>
+  </g>
+  <text x="604" y="572" class="sans" font-size="13.5" fill="#7f8fa8">Output of npm run example, file names shortened. CI runs it on every push.</text>
+</svg>
