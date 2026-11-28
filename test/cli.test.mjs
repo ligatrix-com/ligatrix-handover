@@ -22,7 +22,7 @@ test("no command prints the help and exits 2", async () => {
 test("--help exits 0 and --version prints the package version", async () => {
   assert.equal((await cli(["--help"])).code, 0);
   const version = await cli(["--version"]);
-  assert.deepEqual([version.code, version.stdout], [0, "0.1.1\n"]);
+  assert.deepEqual([version.code, version.stdout], [0, "0.2.0\n"]);
 });
 
 test("help for each command, by 'help <command>' and by --help", async () => {

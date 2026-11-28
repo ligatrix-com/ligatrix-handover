@@ -1,6 +1,6 @@
 {
   "name": "@ligatrix/handover",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Hand over a system: code, data, runbooks and a restore drill, every file checked by checksum.",
   "keywords": ["handover", "sha256", "manifest", "restore", "runbook", "vendor-lock-in", "cli"],
   "type": "module",
