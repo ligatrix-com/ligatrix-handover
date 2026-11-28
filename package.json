@@ -1,7 +1,7 @@
 {
   "name": "@ligatrix/handover",
-  "version": "0.1.0",
-  "description": "Hand over a system as one sealed package: code, data, runbooks and a restore drill, every file checked by checksum.",
+  "version": "0.1.1",
+  "description": "Hand over a system: code, data, runbooks and a restore drill, every file checked by checksum.",
   "keywords": ["handover", "sha256", "manifest", "restore", "runbook", "vendor-lock-in", "cli"],
   "type": "module",
   "license": "MIT",

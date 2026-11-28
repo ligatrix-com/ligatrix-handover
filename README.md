@@ -1,6 +1,6 @@
 # ligatrix-handover
 
-Hand over a system as one sealed package: code, data, runbooks and a restore drill, every file checked by checksum.
+Hand over a system: code, data, runbooks and a restore drill, every file checked by checksum.
 
 ![CI](https://github.com/ligatrix-com/ligatrix-handover/actions/workflows/ci.yml/badge.svg)
 
@@ -16,7 +16,7 @@ A handover usually answers with documents and a promise. This tool answers with 
 
 - **Complete.** The package is refused while any document has an empty section, a placeholder, an unticked item or a
   dependency without a licence, or while the code, the data export or the restore drill is missing.
-- **Untouched.** Every file carries a SHA-256 checksum, and the manifest itself is sealed. One changed byte, one missing
+- **Untouched.** Every file carries a SHA-256 checksum, and the manifest carries its own checksum. One changed byte, one missing
   file or one extra file is named.
 - **Restorable.** The drill restores the package into an empty folder and runs the steps that bring the system back: its
   own tests, the data restore, the totals compared with the export. It passes only if every step does.
@@ -34,7 +34,7 @@ npm test
 npm run example
 ```
 
-`npm run example` checks the example package, seals it into one archive, verifies the archive, runs its restore drill,
+`npm run example` checks the example package, packs it into one archive, verifies the archive, runs its restore drill,
 then changes one order in the data and shows verify refusing it. It exits 1 if any step does not do what it should.
 
 ## What a client receives
@@ -63,7 +63,7 @@ steps, so nothing can be forgotten silently. Existing files are never overwritte
 
 ### `handover check <dir> [--json]`
 
-The gate before sealing. Exits 1 with every problem, by file and line:
+The gate before packing. Exits 1 with every problem, by file and line:
 
 ```text
 $ handover check my-handover
@@ -94,13 +94,13 @@ and, with `--out`, the whole package as one `.tgz`:
 
 ```text
 $ handover pack corvane-order-desk --out corvane-order-desk.handover.tgz
-✓ Sealed Corvane order desk: 18 files, 22.7 KB
+✓ Packed Corvane order desk: 18 files, 22.7 KB
   manifest  corvane-order-desk/MANIFEST.sha256 (sha256 9cbc4e79f9ae…)
   record    corvane-order-desk/handover.json
   archive   corvane-order-desk.handover.tgz, 9.7 KB (sha256 fd273d3f1566f6d1fe0ba4a2a0dad58be902a6bbe913a881fca7b7139cf7fcc9)
 ```
 
-The archive is deterministic: the same folder sealed at the same time gives the same bytes, so its checksum can go in
+The archive is deterministic: the same folder packed at the same time gives the same bytes, so its checksum can go in
 the contract or the ticket that records the handover.
 
 ### `handover verify <dir | file.tgz> [--json]`
@@ -158,7 +158,7 @@ packages; a licence it cannot read is written `check`, which `handover check` re
 
 | Code | Meaning |
 | --- | --- |
-| `0` | Success: the package is ready, sealed, verified or drilled |
+| `0` | Success: the package is ready, packed, verified or drilled |
 | `1` | The package or the input has problems |
 | `2` | Wrong usage: unknown command or option, missing argument |
 
@@ -167,10 +167,10 @@ Colour is used only on a terminal; `NO_COLOR` turns it off and `FORCE_COLOR=1` t
 ### From code
 
 ```js
-import { checkBundle, seal, verify, drill } from "@ligatrix/handover";
+import { checkBundle, writeManifest, verify, drill } from "@ligatrix/handover";
 
 const ready = await checkBundle("handover");
-if (ready.ok) await seal("handover", { name: "Order desk", createdAt: new Date().toISOString() });
+if (ready.ok) await writeManifest("handover", { name: "Order desk", createdAt: new Date().toISOString() });
 const { ok, changed, missing, added } = await verify("handover");
 const result = await drill("handover");
 ```
@@ -189,7 +189,7 @@ all invented. Its documents pass `handover check`, and its drill passes from the
 
 - **The manifest is `sha256sum`'s format.** The client can check the package with standard tools and without this one,
   and so can anyone they hand it to later.
-- **The manifest is sealed too.** `handover.json` records the manifest's own checksum, so an edited manifest that hides
+- **The manifest has its own checksum.** `handover.json` records the manifest's own checksum, so an edited manifest that hides
   a removed file is caught, not trusted.
 - **A plain tar archive, written by hand.** About 150 lines write and read POSIX ustar with gzip from Node.js's own
   `zlib`. Reading refuses links, special entries, paths that leave the target, bad header checksums and a cut archive,
@@ -213,6 +213,14 @@ manifest against changed, missing, added and symbolic-linked files and an edited
 `tar`, path escapes, links, corrupted headers and truncation, the drill passing from a folder and from an archive and
 failing on a changed file, a lost row, a wrong output, a non-zero exit, a timeout and a missing program, and the CLI
 in-process and as a real process. CI runs the tests, the lint and `npm run example` on Node.js 20 and 22.
+
+## Versioning and support
+
+Releases follow [Semantic Versioning](https://semver.org). While the version is 0.x, a minor release may change the
+command-line output or the programmatic API; every change is listed in the [changelog](CHANGELOG.md). The package format
+is versioned on its own (`"format": "ligatrix-handover/1"` in `handover.json`), and a package written by any 0.x release
+verifies with every later one. The latest 0.1.x release is supported; report security problems as described in
+[SECURITY.md](SECURITY.md).
 
 ## Licence
 

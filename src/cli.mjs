@@ -7,7 +7,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { extractArchive, writeArchive } from "./archive.mjs";
 import { checkBundle } from "./check.mjs";
 import { drill as runDrill } from "./drill.mjs";
-import { hashFile, seal, verify as verifyFolder } from "./manifest.mjs";
+import { hashFile, writeManifest, verify as verifyFolder } from "./manifest.mjs";
 import { listDependencies, toMarkdown } from "./deps.mjs";
 import { bar, painter, plural, useColour } from "./format.mjs";
 import { readiness } from "./report.mjs";
@@ -26,7 +26,7 @@ Usage:
 Commands:
   init <dir> --name "<System name>"   write a new handover package skeleton
   check <dir>                          check the package is complete; exit 1 if not
-  pack <dir> [--out <file.tgz>]        seal it: a SHA-256 for every file, one archive
+  pack <dir> [--out <file.tgz>]        pack it: a SHA-256 for every file, one archive
   verify <dir | file.tgz>              recheck every file against its checksum
   drill <dir | file.tgz>               restore into a clean folder and run the drill
   deps <package.json>                  print a dependency table with licences
@@ -64,7 +64,7 @@ Options:
   --json   print the result as JSON`,
   pack: `Usage: handover pack <dir> [--out <file.tgz>] [--name "<System name>"] [--json]
 
-Seals a complete package. It first runs "handover check" and refuses a
+Packs a complete package. It first runs "handover check" and refuses a
 package that is not ready. Then it writes:
   MANIFEST.sha256   a SHA-256 checksum for every file (sha256sum format)
   handover.json     the package record: name, date, file count, size and
@@ -73,12 +73,12 @@ With --out, it also writes the whole package as one .tgz that opens with
 "tar -xzf" on any machine, and prints that file's SHA-256.
 
 Options:
-  --out <file>    also write the sealed package as a .tgz archive
+  --out <file>    also write the packed package as a .tgz archive
   --name <name>   the name in handover.json (default: the title of HANDOVER.md)
   --json          print the record as JSON`,
   verify: `Usage: handover verify <dir | file.tgz> [--json]
 
-Rechecks every file of a sealed package against MANIFEST.sha256, and the
+Rechecks every file of a packed package against MANIFEST.sha256, and the
 manifest against handover.json. Names every file that changed, went missing
 or was added. Exits 0 when everything matches, 1 otherwise.
 
@@ -298,14 +298,14 @@ async function pack(ctx, [dir], { out, name, json }) {
   const target = resolve(ctx.cwd, dir);
   const checked = await checkBundle(target);
   if (!checked.ok) {
-    ctx.err(`${ctx.paint.red("✗")} ${dir} is not ready: ${plural(checked.problems.length, "problem")}. Nothing was sealed.`);
+    ctx.err(`${ctx.paint.red("✗")} ${dir} is not ready: ${plural(checked.problems.length, "problem")}. Nothing was packed.`);
     ctx.err(`Run "handover check ${dir}" for the list.`);
     return EXIT.FAILED;
   }
   const now = ctx.now();
   let record;
   try {
-    record = await seal(target, { name: name?.trim() ?? (await titleOf(target)) ?? basename(target), createdAt: now.toISOString() });
+    record = await writeManifest(target, { name: name?.trim() ?? (await titleOf(target)) ?? basename(target), createdAt: now.toISOString() });
   } catch (error) {
     ctx.err(`${ctx.paint.red("error:")} ${error.message}`);
     return EXIT.FAILED;
@@ -321,7 +321,7 @@ async function pack(ctx, [dir], { out, name, json }) {
     return EXIT.OK;
   }
   const { paint } = ctx;
-  ctx.out(`${paint.green("✓")} Sealed ${record.name}: ${plural(record.files, "file")}, ${formatBytes(record.bytes)}`);
+  ctx.out(`${paint.green("✓")} Packed ${record.name}: ${plural(record.files, "file")}, ${formatBytes(record.bytes)}`);
   ctx.out(`  manifest  ${dir}/MANIFEST.sha256 ${paint.dim(`(sha256 ${short(record.manifestSha256)}…)`)}`);
   ctx.out(`  record    ${dir}/handover.json`);
   if (archive) ctx.out(`  archive   ${archive.file}, ${formatBytes(archive.bytes)} ${paint.dim(`(sha256 ${archive.sha256})`)}`);
@@ -361,8 +361,8 @@ async function verify(ctx, [path], { json }) {
   }
   const { paint } = ctx;
   if (result.ok) {
-    const seal = result.record ? ` ${paint.dim(`(manifest sha256 ${short(result.record.manifestSha256)}…)`)}` : "";
-    ctx.out(`${paint.green("✓")} ${path}: all ${plural(result.checked, "file")} match their checksums${seal}`);
+    const stamp = result.record ? ` ${paint.dim(`(manifest sha256 ${short(result.record.manifestSha256)}…)`)}` : "";
+    ctx.out(`${paint.green("✓")} ${path}: all ${plural(result.checked, "file")} match their checksums${stamp}`);
     return EXIT.OK;
   }
   const count = result.changed.length + result.missing.length + result.added.length + result.problems.length;

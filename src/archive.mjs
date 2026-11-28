@@ -1,8 +1,8 @@
-// A sealed package as one file: a gzipped POSIX (ustar) tar archive.
+// A packed package as one file: a gzipped POSIX (ustar) tar archive.
 //
 // Any machine can open it with `tar -xzf`, so the client never needs this
 // tool to get their files out. The archive is deterministic: the same folder
-// sealed at the same time always gives the same bytes, so its checksum can be
+// packed at the same time always gives the same bytes, so its checksum can be
 // written into a contract or a ticket.
 
 import { createWriteStream } from "node:fs";
@@ -65,7 +65,7 @@ export function header(path, { size, mode, mtime }) {
 const padding = (size) => Buffer.alloc((BLOCK - (size % BLOCK)) % BLOCK);
 
 /**
- * Write the sealed folder `dir` to `out` as a .tgz. The record and manifest
+ * Write the packed folder `dir` to `out` as a .tgz. The record and manifest
  * go first, so a reader sees what the package claims before its contents.
  */
 export async function writeArchive(dir, out, { mtime }) {

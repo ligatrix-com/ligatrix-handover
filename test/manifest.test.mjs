@@ -10,15 +10,15 @@ import {
   isSafePath,
   listFiles,
   parseManifest,
-  seal,
+  writeManifest,
   sha256,
   verify,
 } from "../src/manifest.mjs";
 import { exampleCopy, tempDir } from "../test-support/helpers.mjs";
 
-const sealed = async () => {
+const packedCopy = async () => {
   const dir = await exampleCopy();
-  const record = await seal(dir, { name: "Corvane order desk", createdAt: "2026-11-24T12:00:00.000Z" });
+  const record = await writeManifest(dir, { name: "Corvane order desk", createdAt: "2026-11-24T12:00:00.000Z" });
   return { dir, record };
 };
 
@@ -26,8 +26,8 @@ test("sha256 matches the published test vector", () => {
   assert.equal(sha256("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
 });
 
-test("sealing lists every file once, sorted, and records the manifest's own checksum", async () => {
-  const { dir, record } = await sealed();
+test("packing lists every file once, sorted, and records the manifest's own checksum", async () => {
+  const { dir, record } = await packedCopy();
   const manifest = await readFile(join(dir, MANIFEST_FILE), "utf8");
   const paths = manifest.trimEnd().split("\n").map((line) => line.slice(66));
   assert.deepEqual(paths, [...paths].sort());
@@ -47,8 +47,8 @@ test("the manifest uses sha256sum's line format", async () => {
   assert.equal(text, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  a.txt\n");
 });
 
-test("a sealed package verifies", async () => {
-  const { dir, record } = await sealed();
+test("a packed package verifies", async () => {
+  const { dir, record } = await packedCopy();
   const result = await verify(dir);
   assert.equal(result.ok, true);
   assert.equal(result.checked, record.files);
@@ -56,7 +56,7 @@ test("a sealed package verifies", async () => {
 });
 
 test("verify names a file whose contents changed", async () => {
-  const { dir } = await sealed();
+  const { dir } = await packedCopy();
   await appendFile(join(dir, "data/orders.csv"), "SO-99999,2026-11-25,C-0001,PAL-1200,1,4250,open\n");
   const result = await verify(dir);
   assert.equal(result.ok, false);
@@ -64,7 +64,7 @@ test("verify names a file whose contents changed", async () => {
 });
 
 test("verify names a missing file and an added file", async () => {
-  const { dir } = await sealed();
+  const { dir } = await packedCopy();
   await rm(join(dir, "docs/runbook.md"));
   await writeFile(join(dir, "docs/notes.md"), "# Notes\n");
   const result = await verify(dir);
@@ -74,7 +74,7 @@ test("verify names a missing file and an added file", async () => {
 });
 
 test("an edited manifest is caught by the record's checksum", async () => {
-  const { dir } = await sealed();
+  const { dir } = await packedCopy();
   const path = join(dir, MANIFEST_FILE);
   const lines = (await readFile(path, "utf8")).trimEnd().split("\n");
   await writeFile(path, `${lines.filter((l) => !l.endsWith("  data/orders.csv")).join("\n")}\n`);
@@ -84,7 +84,7 @@ test("an edited manifest is caught by the record's checksum", async () => {
   assert.match(result.problems.join("\n"), /does not match the checksum recorded in handover\.json/);
 });
 
-test("a folder that was never sealed is refused with a clear reason", async () => {
+test("a folder that was never packed is refused with a clear reason", async () => {
   const result = await verify(await exampleCopy());
   assert.equal(result.ok, false);
   assert.match(result.problems[0], /MANIFEST\.sha256 is missing/);

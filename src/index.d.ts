@@ -109,7 +109,7 @@ export interface RunIO {
 
 export declare function run(argv: string[], io?: RunIO): Promise<number>;
 
-// Sealing and verifying
+// Packing and verifying
 
 export declare const MANIFEST_FILE: "MANIFEST.sha256";
 export declare const RECORD_FILE: "handover.json";
@@ -124,7 +124,7 @@ export interface ManifestEntry {
 export interface PackageRecord {
   format: "ligatrix-handover/1";
   name: string;
-  /** ISO 8601 time the package was sealed. */
+  /** ISO 8601 time the package was packed. */
   createdAt: string;
   files: number;
   bytes: number;
@@ -149,7 +149,7 @@ export declare function parseManifest(text: string): {
   entries: { path: string; sha256: string }[];
   problems: { line: number; message: string }[];
 };
-export declare function seal(dir: string, options: { name: string; createdAt: string }): Promise<PackageRecord>;
+export declare function writeManifest(dir: string, options: { name: string; createdAt: string }): Promise<PackageRecord>;
 export declare function verify(dir: string): Promise<VerifyResult>;
 
 // One-file archive (.tgz, ustar)

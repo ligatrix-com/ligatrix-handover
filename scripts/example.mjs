@@ -1,5 +1,5 @@
 // The whole handover, end to end, on the example package:
-// check it, seal it into one archive, verify the archive, run the restore
+// check it, pack it into one archive, verify the archive, run the restore
 // drill from it, then change one byte of the data and watch verify refuse it.
 //
 // Runs in a temporary folder and exits 1 if any step does not do what it
@@ -29,7 +29,7 @@ try {
   await step(["verify", "corvane-order-desk.handover.tgz"], 0);
   await step(["drill", "corvane-order-desk.handover.tgz"], 0);
 
-  process.stdout.write("\n# Now change one order in the sealed folder, as a careless edit would.\n");
+  process.stdout.write("\n# Now change one order in the packed folder, as a careless edit would.\n");
   await appendFile(join(work, "corvane-order-desk", "data", "orders.csv"), "SO-99999,2026-11-25,C-0001,PAL-1200,1,4250,open\n");
   await step(["verify", "corvane-order-desk"], 1);
 

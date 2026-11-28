@@ -1,5 +1,5 @@
 // The manifest: a SHA-256 checksum for every file in a handover package, and
-// the seal that ties the manifest itself to the package record.
+// the record that ties the manifest itself to the package.
 //
 // MANIFEST.sha256 uses the same line format as `sha256sum`, so a receiving
 // team can check a package with standard tools and without this one:
@@ -120,7 +120,7 @@ export function isSafePath(path) {
  * Write MANIFEST.sha256 and handover.json into `dir`.
  * @returns the record written to handover.json
  */
-export async function seal(dir, { name, createdAt }) {
+export async function writeManifest(dir, { name, createdAt }) {
   const entries = await buildManifest(dir);
   const manifest = formatManifest(entries);
   const record = {
@@ -148,7 +148,7 @@ export async function verify(dir) {
   try {
     manifestText = await readFile(join(dir, MANIFEST_FILE), "utf8");
   } catch {
-    result.problems.push(`${MANIFEST_FILE} is missing: this folder was never sealed with "handover pack"`);
+    result.problems.push(`${MANIFEST_FILE} is missing: this folder was never packed with "handover pack"`);
     return result;
   }
   try {

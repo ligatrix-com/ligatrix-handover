@@ -20,7 +20,7 @@ test("no command prints the help and exits 2", async () => {
 test("--help exits 0 and --version prints the package version", async () => {
   assert.equal((await cli(["--help"])).code, 0);
   const version = await cli(["--version"]);
-  assert.deepEqual([version.code, version.stdout], [0, "0.1.0\n"]);
+  assert.deepEqual([version.code, version.stdout], [0, "0.1.1\n"]);
 });
 
 test("help for each command, by 'help <command>' and by --help", async () => {
@@ -173,21 +173,21 @@ test("the installed binary runs end to end with the right exit codes", async () 
   await assert.rejects(exec(process.execPath, [bin, "frobnicate"], { cwd: ROOT }), (error) => error.code === 2);
 });
 
-test("pack refuses a package that is not ready, and seals nothing", async () => {
+test("pack refuses a package that is not ready, and packs nothing", async () => {
   const dir = await exampleCopy();
   await edit(dir, "HANDOVER.md", (t) => t.replace("| Handover date | 2026-11-24 |", "| Handover date | TBD |"));
   const { code, stderr } = await cli(["pack", dir]);
   assert.equal(code, 1);
-  assert.match(stderr, /is not ready: 1 problem\. Nothing was sealed\./);
+  assert.match(stderr, /is not ready: 1 problem\. Nothing was packed\./);
   await assert.rejects(stat(join(dir, "MANIFEST.sha256")), { code: "ENOENT" });
 });
 
-test("pack seals the folder and writes one archive with its checksum", async () => {
+test("pack writes the manifest and writes one archive with its checksum", async () => {
   const dir = await exampleCopy();
   const out = join(await tempDir(), "corvane.handover.tgz");
   const { code, stdout } = await cli(["pack", dir, "--out", out]);
   assert.equal(code, 0);
-  assert.match(stdout, /Sealed Corvane order desk: 18 files/);
+  assert.match(stdout, /Packed Corvane order desk: 18 files/);
   assert.match(stdout, /archive {3}.*corvane\.handover\.tgz, [\d.]+ KB \(sha256 [0-9a-f]{64}\)/);
   assert.ok((await stat(out)).size > 0);
   const record = JSON.parse(await readFile(join(dir, "handover.json"), "utf8"));
@@ -227,7 +227,7 @@ test("verify and drill report a path that does not exist", async () => {
   assert.equal(drill.code, 1);
 });
 
-test("drill prints each step and passes on the sealed example", async () => {
+test("drill prints each step and passes on the packed example", async () => {
   const dir = await exampleCopy();
   await cli(["pack", dir]);
   const { code, stdout } = await cli(["drill", dir]);

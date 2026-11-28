@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { gzipSync } from "node:zlib";
 import { extractArchive, header, readArchive, splitPath, writeArchive } from "../src/archive.mjs";
-import { seal, verify } from "../src/manifest.mjs";
+import { writeManifest, verify } from "../src/manifest.mjs";
 import { exampleCopy, tempDir } from "../test-support/helpers.mjs";
 
 const exec = promisify(execFile);
@@ -14,7 +14,7 @@ const MTIME = Date.UTC(2026, 10, 24, 12) / 1000;
 
 async function packed() {
   const dir = await exampleCopy();
-  await seal(dir, { name: "Corvane order desk", createdAt: "2026-11-24T12:00:00.000Z" });
+  await writeManifest(dir, { name: "Corvane order desk", createdAt: "2026-11-24T12:00:00.000Z" });
   const out = join(await tempDir(), "corvane.handover.tgz");
   await writeArchive(dir, out, { mtime: MTIME });
   return { dir, out };
@@ -34,7 +34,7 @@ test("the record and manifest come first in the archive", async () => {
   assert.deepEqual(entries.slice(0, 2).map((e) => e.path), ["handover.json", "MANIFEST.sha256"]);
 });
 
-test("the same sealed folder always gives the same archive bytes", async () => {
+test("the same packed folder always gives the same archive bytes", async () => {
   const { dir, out } = await packed();
   const again = join(await tempDir(), "again.tgz");
   await writeArchive(dir, again, { mtime: MTIME });
@@ -89,7 +89,7 @@ test("an archive cut short is refused", async () => {
   const dir = await tempDir();
   await mkdir(join(dir, "data"));
   await writeFile(join(dir, "data/big.csv"), "y".repeat(5000));
-  await seal(dir, { name: "x", createdAt: "2026-11-24T12:00:00.000Z" });
+  await writeManifest(dir, { name: "x", createdAt: "2026-11-24T12:00:00.000Z" });
   const out = join(dir, "..", "cut.tgz");
   await writeArchive(dir, out, { mtime: MTIME });
   const tar = (await import("node:zlib")).gunzipSync(await readFile(out));

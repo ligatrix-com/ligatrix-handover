@@ -83,7 +83,7 @@ export function runStep(root, step) {
 }
 
 /**
- * Restore `source` (a sealed folder or a .tgz) into a fresh folder, verify
+ * Restore `source` (a packed folder or a .tgz) into a fresh folder, verify
  * it there, and run its drill.
  * @param {string} source
  * @param {{ keep?: boolean, onStep?: (result: object) => void }} [options]
