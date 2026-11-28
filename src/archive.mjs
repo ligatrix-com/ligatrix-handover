@@ -66,7 +66,7 @@ const padding = (size) => Buffer.alloc((BLOCK - (size % BLOCK)) % BLOCK);
 
 /**
  * Write the packed folder `dir` to `out` as a .tgz. The record and manifest
- * go first, so a reader sees what the package claims before its contents.
+ * go first, so a reader sees what the package records before its contents.
  */
 export async function writeArchive(dir, out, { mtime }) {
   const files = [RECORD_FILE, MANIFEST_FILE, ...(await listFiles(dir))];
