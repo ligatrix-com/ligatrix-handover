@@ -16,13 +16,16 @@ A handover usually answers with documents and a promise. This tool answers with 
 
 - **Complete.** The package is refused while any document has an empty section, a placeholder, an unticked item or a
   dependency without a licence, or while the code, the data export or the restore drill is missing.
-- **Untouched.** Every file carries a SHA-256 checksum, and the manifest carries its own checksum. One changed byte, one missing
-  file or one extra file is named.
+- **Untouched.** Every file carries a SHA-256 checksum, and the manifest's own checksum is recorded beside it. One changed
+  byte, one missing file or one extra file is named. A deliberate rewrite of the files and both records together is refused
+  too, once the archive's checksum is written down outside the package, in the contract or the ticket, and checked with
+  `--expect`.
 - **Restorable.** The drill restores the package into an empty folder and runs the steps that bring the system back: its
   own tests, the data restore, the totals compared with the export. It passes only if every step does.
 
-The receiving team does not need this tool to trust the package: `tar -xzf` opens it and `sha256sum --check
-MANIFEST.sha256` checks it.
+The receiving team does not need this tool to check the package: `sha256sum` on the archive, compared with the checksum in
+the contract, shows it is the package that was recorded, `tar -xzf` opens it, and `sha256sum --check MANIFEST.sha256`
+checks every file in it.
 
 ## Quick start
 
@@ -100,10 +103,16 @@ $ handover pack corvane-order-desk --out corvane-order-desk.handover.tgz
   archive   corvane-order-desk.handover.tgz, 9.7 KB (sha256 fd273d3f1566f6d1fe0ba4a2a0dad58be902a6bbe913a881fca7b7139cf7fcc9)
 ```
 
-The archive is deterministic: the same folder packed at the same time gives the same bytes, so its checksum can go in
-the contract or the ticket that records the handover.
+The archive is deterministic: the same folder packed at the same time gives the same bytes. `npm run example` packs the
+example at a fixed time and, on Node.js 22, prints the checksum above.
 
-### `handover verify <dir | file.tgz> [--json]`
+**Keep the checksum outside the package.** Write the archive's SHA-256, which `pack` prints in full, into the contract,
+the ticket or a second system the receiving team controls, and give it to `verify --expect` and `drill --expect`. For a
+package handed over as a folder, record the manifest's checksum instead: `sha256sum MANIFEST.sha256`, or
+`record.manifestSha256` in `pack --json` (the line above shortens it). The checksum inside `handover.json` cannot stand in
+for it: it sits in the same folder as the files, so whoever rewrites the files can rewrite it too.
+
+### `handover verify <dir | file.tgz> [--expect <sha256>] [--json]`
 
 Rechecks every file against the manifest, and the manifest against `handover.json`:
 
@@ -116,10 +125,35 @@ $ handover verify corvane-order-desk
   changed  data/orders.csv
 ```
 
-### `handover drill <dir | file.tgz> [--keep] [--json]`
+On its own, that catches damage and partial edits: a changed or lost file, a manifest edited by hand. It cannot catch a
+deliberate rewrite, where someone changes the data, puts the new checksums in `MANIFEST.sha256` and `handover.json`, and
+the folder agrees with itself again. `--expect` catches it. It takes the archive's or the manifest's SHA-256, as recorded
+outside the package, compares it with the bytes on disk and fails on any difference:
+
+```text
+$ handover verify corvane-order-desk.handover.tgz --expect fd273d3f1566f6d1fe0ba4a2a0dad58be902a6bbe913a881fca7b7139cf7fcc9
+✓ corvane-order-desk.handover.tgz: all 18 files match their checksums, and the archive checksum is the one expected (sha256 fd273d3f1566…)
+
+$ handover verify corvane-order-desk
+✓ corvane-order-desk: all 18 files match their checksums (manifest sha256 0160a93766d1…)
+
+$ handover verify corvane-order-desk --expect 9cbc4e79f9ae97810cfee4e95215d7fb9827563632f1ab36eb20eaa2d0c3d672
+✗ corvane-order-desk is not the package that was recorded: 1 problem
+  problem  expected sha256 9cbc4e79f9ae…, but the manifest's is 0160a93766d1…
+```
+
+The second and third commands ran on a folder whose orders, manifest and record were all rewritten: plain `verify`
+passes it, and `--expect` refuses it.
+
+### `handover drill <dir | file.tgz> [--expect <sha256>] [--keep] [--json]`
 
 Copies or extracts the package into a fresh, empty folder, verifies every file there, then runs each step of
-`drill.json` in order and stops at the first that fails. No step runs if the restored copy does not match its manifest.
+`drill.json` in order and stops at the first that fails. No step runs if the restored copy does not match its manifest,
+or, with `--expect`, if the package is not the one whose checksum was recorded.
+
+**A drill runs the programs the package names**, with your rights and your environment. Drill only a package you would
+run yourself, from a sender you trust, and pass `--expect` so that nothing runs from a package rewritten after it was
+recorded; otherwise, drill it on a throwaway machine.
 
 ```json
 {
@@ -142,6 +176,15 @@ Restore drill: corvane-order-desk.handover.tgz
   ✓ Restore the data export and match its totals (59 ms)
 
 Drill passed: restored into a clean folder, 18 files verified, 2 steps passed.
+```
+
+```text
+$ handover drill corvane-order-desk --expect 9cbc4e79f9ae97810cfee4e95215d7fb9827563632f1ab36eb20eaa2d0c3d672
+Restore drill: corvane-order-desk
+  ✗ package is not the one that was recorded
+      expected sha256 9cbc4e79f9ae…, but the manifest's is 0160a93766d1…
+
+Drill failed: the package is not the one that was recorded (its checksum is not the expected one), so no step was run
 ```
 
 A step is a program and its arguments, run without a shell (`node` is the Node.js running the drill). It fails on a
@@ -171,8 +214,8 @@ import { checkBundle, writeManifest, verify, drill } from "@ligatrix/handover";
 
 const ready = await checkBundle("handover");
 if (ready.ok) await writeManifest("handover", { name: "Order desk", createdAt: new Date().toISOString() });
-const { ok, changed, missing, added } = await verify("handover");
-const result = await drill("handover");
+const { ok, changed, missing, added, anchor } = await verify("handover", { expect: checksumFromTheContract });
+const result = await drill("handover", { expect: checksumFromTheContract });
 ```
 
 Types are in `src/index.d.ts`.
@@ -189,8 +232,11 @@ all invented. Its documents pass `handover check`, and its drill passes from the
 
 - **The manifest is `sha256sum`'s format.** The client can check the package with standard tools and without this one,
   and so can anyone they hand it to later.
-- **The manifest has its own checksum.** `handover.json` records the manifest's own checksum, so an edited manifest that hides
-  a removed file is caught, not trusted.
+- **Two checksums, kept in two places.** `handover.json` records the manifest's checksum, which catches an accidental or
+  partial edit, such as a manifest edited by hand to hide a removed file. It cannot catch a deliberate rewrite of the
+  files, the manifest and `handover.json` together, because all three sit in one folder and whoever can write one can
+  write the others. That takes a checksum kept outside the package, in the contract, the ticket or a second system:
+  `--expect` compares it with the bytes of the archive or of `MANIFEST.sha256`, never with the value in `handover.json`.
 - **A plain tar archive, written by hand.** About 150 lines write and read POSIX ustar with gzip from Node.js's own
   `zlib`. Reading refuses links, special entries, paths that leave the target, bad header checksums and a cut archive,
   so a package cannot write outside the folder it is restored into.
@@ -208,18 +254,30 @@ npm test
 npm run lint
 ```
 
-121 tests on `node:test`: each way a package can fail `check` (a copy of the example broken in exactly one place), the
-manifest against changed, missing, added and symbolic-linked files and an edited manifest, the archive against standard
+134 tests on `node:test`: each way a package can fail `check` (a copy of the example broken in exactly one place), the
+manifest against changed, missing, added and symbolic-linked files and an edited manifest, a full rewrite of data, manifest
+and record that plain `verify` passes and `--expect` refuses (on a folder, on a repacked archive and before a drill runs
+anything), the archive against standard
 `tar`, path escapes, links, corrupted headers and truncation, the drill passing from a folder and from an archive and
 failing on a changed file, a lost row, a wrong output, a non-zero exit, a timeout and a missing program, and the CLI
 in-process and as a real process. CI runs the tests, the lint and `npm run example` on Node.js 20 and 22.
+
+## Part of six
+
+One example company, Corvane Supply Co., runs through six systems that work together:
+[handover](https://github.com/ligatrix-com/ligatrix-handover) ·
+[ledger](https://github.com/ligatrix-com/ligatrix-ledger) ·
+[invoicing](https://github.com/ligatrix-com/ligatrix-invoicing) ·
+[portal](https://github.com/ligatrix-com/ligatrix-portal) ·
+[integrations](https://github.com/ligatrix-com/ligatrix-integrations) ·
+[infra](https://github.com/ligatrix-com/ligatrix-infra).
 
 ## Versioning and support
 
 Releases follow [Semantic Versioning](https://semver.org). While the version is 0.x, a minor release may change the
 command-line output or the programmatic API; every change is listed in the [changelog](CHANGELOG.md). The package format
 is versioned on its own (`"format": "ligatrix-handover/1"` in `handover.json`), and a package written by any 0.x release
-verifies with every later one. The latest 0.1.x release is supported; report security problems as described in
+verifies with every later one. The latest 0.2.x release is supported; report security problems as described in
 [SECURITY.md](SECURITY.md).
 
 ## Licence

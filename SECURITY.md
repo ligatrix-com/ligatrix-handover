@@ -4,8 +4,17 @@
 
 | Version | Supported |
 | --- | --- |
-| 0.1.x | Yes |
+| 0.2.x | Yes |
 | < 1.0 | No |
+
+## Before you drill a package
+
+`handover drill` runs the programs that the package's `drill.json` names, with the rights and the environment of the
+account that runs it. Drill only a package from a sender you trust, and pass `--expect` with the checksum recorded in the
+contract or the ticket, so that nothing runs from a package rewritten after it was recorded; otherwise, drill it on a
+throwaway machine. A package whose own drill does harm is not a fault in this tool. A way to make the drill run anything
+`drill.json` does not name, to run it before the checksums are checked, or to write outside the folder it restores into,
+is one: please report it.
 
 ## Reporting a vulnerability
 
