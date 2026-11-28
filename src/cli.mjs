@@ -87,7 +87,9 @@ Without --expect, this catches damage and partial edits, but not a deliberate
 rewrite of the files, the manifest and handover.json together: all three sit
 in the same folder. --expect catches that. Give it the SHA-256 recorded outside
 the package (in the contract, the ticket or a second system), of the archive
-or of MANIFEST.sha256, and verify fails unless the package matches it.
+or of MANIFEST.sha256, and verify fails unless the package matches it. The
+archive's checksum pins every byte; the manifest's pins every file it lists,
+but not the name and date in handover.json.
 
 Options:
   --expect <sha256>   the archive's or the manifest's SHA-256, as recorded

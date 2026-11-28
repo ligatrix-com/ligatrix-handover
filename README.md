@@ -109,8 +109,10 @@ example at a fixed time and, on Node.js 22, prints the checksum above.
 **Keep the checksum outside the package.** Write the archive's SHA-256, which `pack` prints in full, into the contract,
 the ticket or a second system the receiving team controls, and give it to `verify --expect` and `drill --expect`. For a
 package handed over as a folder, record the manifest's checksum instead: `sha256sum MANIFEST.sha256`, or
-`record.manifestSha256` in `pack --json` (the line above shortens it). The checksum inside `handover.json` cannot stand in
-for it: it sits in the same folder as the files, so whoever rewrites the files can rewrite it too.
+`record.manifestSha256` in `pack --json` (the line above shortens it). The manifest's checksum pins the contents of every
+file it lists; only the archive's pins every byte, including the name and date in `handover.json`. The checksum inside
+`handover.json` cannot stand in for either: it sits in the same folder as the files, so whoever rewrites the files can
+rewrite it too.
 
 ### `handover verify <dir | file.tgz> [--expect <sha256>] [--json]`
 
@@ -237,6 +239,8 @@ all invented. Its documents pass `handover check`, and its drill passes from the
   files, the manifest and `handover.json` together, because all three sit in one folder and whoever can write one can
   write the others. That takes a checksum kept outside the package, in the contract, the ticket or a second system:
   `--expect` compares it with the bytes of the archive or of `MANIFEST.sha256`, never with the value in `handover.json`.
+  The archive's checksum pins every byte of the package; the manifest's pins every listed file, but not the name, date
+  and size written in `handover.json`.
 - **A plain tar archive, written by hand.** About 150 lines write and read POSIX ustar with gzip from Node.js's own
   `zlib`. Reading refuses links, special entries, paths that leave the target, bad header checksums and a cut archive,
   so a package cannot write outside the folder it is restored into.
@@ -254,10 +258,10 @@ npm test
 npm run lint
 ```
 
-134 tests on `node:test`: each way a package can fail `check` (a copy of the example broken in exactly one place), the
+135 tests on `node:test`: each way a package can fail `check` (a copy of the example broken in exactly one place), the
 manifest against changed, missing, added and symbolic-linked files and an edited manifest, a full rewrite of data, manifest
 and record that plain `verify` passes and `--expect` refuses (on a folder, on a repacked archive and before a drill runs
-anything), the archive against standard
+anything), what each of the two outside checksums pins, the archive against standard
 `tar`, path escapes, links, corrupted headers and truncation, the drill passing from a folder and from an archive and
 failing on a changed file, a lost row, a wrong output, a non-zero exit, a timeout and a missing program, and the CLI
 in-process and as a real process. CI runs the tests, the lint and `npm run example` on Node.js 20 and 22.

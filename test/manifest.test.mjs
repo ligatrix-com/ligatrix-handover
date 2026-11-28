@@ -16,6 +16,7 @@ import {
   sha256,
   verify,
 } from "../src/manifest.mjs";
+import { writeArchive } from "../src/archive.mjs";
 import { exampleCopy, tempDir } from "../test-support/helpers.mjs";
 
 const packedCopy = async () => {
@@ -200,4 +201,18 @@ test("an expected checksum must be 64 hexadecimal characters", async () => {
   }
   const { dir } = await packedCopy();
   await assert.rejects(verify(dir, { expect: "not-a-checksum" }), TypeError);
+});
+
+test("the manifest's checksum pins every listed file but not handover.json's name and date; the archive's pins every byte", async () => {
+  const { dir, record } = await packedCopy();
+  const archive = join(await tempDir(), "good.tgz");
+  await writeArchive(dir, archive, { mtime: 1_795_000_000 });
+  const archiveSha256 = await hashFile(archive);
+  await writeFile(join(dir, RECORD_FILE), `${JSON.stringify({ ...record, name: "Someone else's desk", createdAt: "2020-01-01T00:00:00.000Z" }, null, 2)}\n`);
+  assert.equal((await verify(dir, { expect: record.manifestSha256 })).ok, true);
+  const repacked = join(await tempDir(), "repacked.tgz");
+  await writeArchive(dir, repacked, { mtime: 1_795_000_000 });
+  const repackedSha256 = await hashFile(repacked);
+  assert.notEqual(repackedSha256, archiveSha256);
+  assert.equal((await verify(dir, { expect: archiveSha256, archiveSha256: repackedSha256 })).ok, false);
 });
