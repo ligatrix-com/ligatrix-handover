@@ -6,13 +6,18 @@
 // drill.json one by one, the way the receiving team would on day one. A step
 // is a program and its arguments, run without a shell, so what is in the file
 // is exactly what runs.
+//
+// Those programs run with the rights and the environment of whoever runs the
+// drill. Drill only a package you would run yourself, and give `expect`, the
+// checksum recorded outside the package, so that nothing runs unless the
+// package is the one that was recorded.
 
 import { spawnSync } from "node:child_process";
 import { cp, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { extractArchive } from "./archive.mjs";
-import { isSafePath, verify } from "./manifest.mjs";
+import { hashFile, isSafePath, parseSha256, verify } from "./manifest.mjs";
 
 export const DRILL_FILE = "drill.json";
 const DEFAULT_TIMEOUT_SECONDS = 120;
@@ -84,21 +89,29 @@ export function runStep(root, step) {
 
 /**
  * Restore `source` (a packed folder or a .tgz) into a fresh folder, verify
- * it there, and run its drill.
+ * it there, and run its drill. With `expect`, the archive's or the manifest's
+ * SHA-256 as recorded outside the package, no step runs unless it matches.
  * @param {string} source
- * @param {{ keep?: boolean, onStep?: (result: object) => void }} [options]
+ * @param {{ keep?: boolean, expect?: string, onStep?: (result: object) => void }} [options]
  */
-export async function drill(source, { keep = false, onStep } = {}) {
+export async function drill(source, { keep = false, expect, onStep } = {}) {
+  const expected = expect === undefined ? undefined : parseSha256(expect);
   const root = await mkdtemp(join(tmpdir(), "handover-drill-"));
   const target = join(root, "package");
   const result = { ok: false, restoredTo: target, kept: keep, verify: null, steps: [], problem: null };
   try {
+    let archiveSha256 = null;
     if ((await stat(source)).isDirectory()) {
       await cp(source, target, { recursive: true, filter: (path) => !/[\\/](?:\.git|node_modules)$/.test(path) });
     } else {
+      if (expected !== undefined) archiveSha256 = await hashFile(source);
       await extractArchive(source, target);
     }
-    result.verify = await verify(target);
+    result.verify = await verify(target, { expect: expected, archiveSha256 });
+    if (result.verify.anchor && !result.verify.anchor.ok) {
+      result.problem = "the package is not the one that was recorded (its checksum is not the expected one), so no step was run";
+      return result;
+    }
     if (!result.verify.ok) {
       result.problem = "the restored copy does not match its manifest, so no step was run";
       return result;

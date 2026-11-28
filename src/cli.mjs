@@ -7,7 +7,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { extractArchive, writeArchive } from "./archive.mjs";
 import { checkBundle } from "./check.mjs";
 import { drill as runDrill } from "./drill.mjs";
-import { hashFile, writeManifest, verify as verifyFolder } from "./manifest.mjs";
+import { hashFile, parseSha256, writeManifest, verify as verifyFolder } from "./manifest.mjs";
 import { listDependencies, toMarkdown } from "./deps.mjs";
 import { bar, painter, plural, useColour } from "./format.mjs";
 import { readiness } from "./report.mjs";
@@ -29,6 +29,7 @@ Commands:
   pack <dir> [--out <file.tgz>]        pack it: a SHA-256 for every file, one archive
   verify <dir | file.tgz>              recheck every file against its checksum
   drill <dir | file.tgz>               restore into a clean folder and run the drill
+                                       (verify and drill take --expect <sha256>)
   deps <package.json>                  print a dependency table with licences
   report <dir>                         print a readiness summary per section
   help [command]                       show help for a command
@@ -76,24 +77,39 @@ Options:
   --out <file>    also write the packed package as a .tgz archive
   --name <name>   the name in handover.json (default: the title of HANDOVER.md)
   --json          print the record as JSON`,
-  verify: `Usage: handover verify <dir | file.tgz> [--json]
+  verify: `Usage: handover verify <dir | file.tgz> [--expect <sha256>] [--json]
 
 Rechecks every file of a packed package against MANIFEST.sha256, and the
 manifest against handover.json. Names every file that changed, went missing
 or was added. Exits 0 when everything matches, 1 otherwise.
 
+Without --expect, this catches damage and partial edits, but not a deliberate
+rewrite of the files, the manifest and handover.json together: all three sit
+in the same folder. --expect catches that. Give it the SHA-256 recorded outside
+the package (in the contract, the ticket or a second system), of the archive
+or of MANIFEST.sha256, and verify fails unless the package matches it.
+
 Options:
-  --json   print the result as JSON`,
-  drill: `Usage: handover drill <dir | file.tgz> [--keep] [--json]
+  --expect <sha256>   the archive's or the manifest's SHA-256, as recorded
+                      outside the package
+  --json              print the result as JSON`,
+  drill: `Usage: handover drill <dir | file.tgz> [--expect <sha256>] [--keep] [--json]
 
 The restore drill. Copies or extracts the package into a fresh, empty
 folder, verifies every file there, then runs each step of drill.json in
 order (a program and its arguments, no shell) and stops at the first that
 fails. Exits 0 when every step passes, 1 otherwise.
 
+Warning: a drill runs the programs the package names, with your rights and
+your environment. Drill only a package you would run yourself, or drill it on
+a throwaway machine. With --expect, no step runs unless the package is the
+one recorded outside it.
+
 Options:
-  --keep   leave the restored folder in place and print where it is
-  --json   print the result as JSON`,
+  --expect <sha256>   the archive's or the manifest's SHA-256, as recorded
+                      outside the package; nothing runs on a mismatch
+  --keep              leave the restored folder in place and print where it is
+  --json              print the result as JSON`,
   deps: `Usage: handover deps <package.json | folder> [--production]
 
 Prints a Markdown table of every declared dependency. The version comes from
@@ -117,8 +133,8 @@ const FLAGS = {
   init: { name: "string", force: "boolean" },
   check: { json: "boolean" },
   pack: { out: "string", name: "string", json: "boolean" },
-  verify: { json: "boolean" },
-  drill: { keep: "boolean", json: "boolean" },
+  verify: { expect: "string", json: "boolean" },
+  drill: { expect: "string", keep: "boolean", json: "boolean" },
   deps: { production: "boolean" },
   report: { json: "boolean" },
 };
@@ -292,6 +308,20 @@ async function titleOf(dir) {
 
 const short = (hash) => hash.slice(0, 12);
 
+/** The --expect value, checked before anything is read or run. */
+function expectedOf(value) {
+  if (value === undefined) return undefined;
+  try {
+    return parseSha256(value);
+  } catch {
+    throw new UsageError("--expect needs a SHA-256: 64 hexadecimal characters, as recorded in the contract");
+  }
+}
+
+/** ", and the archive checksum is the one expected (sha256 …)", or nothing. */
+const anchored = (anchor, paint) =>
+  anchor?.ok ? `, and the ${anchor.matched} checksum is the one expected ${paint.dim(`(sha256 ${short(anchor.expected)}…)`)}` : "";
+
 async function pack(ctx, [dir], { out, name, json }) {
   if (!dir) throw new UsageError("pack needs a folder: handover pack <dir>");
   if (name !== undefined && (!name.trim() || /[\r\n]/.test(name))) throw new UsageError("--name must be a single non-empty line");
@@ -334,23 +364,32 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** Run `work` on a folder: the folder itself, or a .tgz extracted to a temporary one. */
-async function withFolder(path, work) {
-  if ((await stat(path)).isDirectory()) return work(path);
+/**
+ * Run `work` on a folder: the folder itself, or a .tgz extracted to a
+ * temporary one. `work` also gets the archive's SHA-256 when `hashArchive` is set.
+ */
+async function withFolder(path, work, { hashArchive = false } = {}) {
+  if ((await stat(path)).isDirectory()) return work(path, null);
   const root = await mkdtemp(join(tmpdir(), "handover-verify-"));
   try {
+    const archiveSha256 = hashArchive ? await hashFile(path) : null;
     await extractArchive(path, join(root, "package"));
-    return await work(join(root, "package"));
+    return await work(join(root, "package"), archiveSha256);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
 }
 
-async function verify(ctx, [path], { json }) {
+async function verify(ctx, [path], { expect, json }) {
   if (!path) throw new UsageError("verify needs a package: handover verify <dir | file.tgz>");
+  const expected = expectedOf(expect);
   let result;
   try {
-    result = await withFolder(resolve(ctx.cwd, path), verifyFolder);
+    result = await withFolder(
+      resolve(ctx.cwd, path),
+      (dir, archiveSha256) => verifyFolder(dir, { expect: expected, archiveSha256 }),
+      { hashArchive: expected !== undefined },
+    );
   } catch (error) {
     ctx.err(`${ctx.paint.red("error:")} ${error.code === "ENOENT" ? `${path} does not exist` : error.message}`);
     return EXIT.FAILED;
@@ -361,12 +400,17 @@ async function verify(ctx, [path], { json }) {
   }
   const { paint } = ctx;
   if (result.ok) {
-    const stamp = result.record ? ` ${paint.dim(`(manifest sha256 ${short(result.record.manifestSha256)}…)`)}` : "";
+    const stamp = result.anchor
+      ? anchored(result.anchor, paint)
+      : result.record
+        ? ` ${paint.dim(`(manifest sha256 ${short(result.record.manifestSha256)}…)`)}`
+        : "";
     ctx.out(`${paint.green("✓")} ${path}: all ${plural(result.checked, "file")} match their checksums${stamp}`);
     return EXIT.OK;
   }
   const count = result.changed.length + result.missing.length + result.added.length + result.problems.length;
-  ctx.out(`${paint.red("✗")} ${path} does not match its manifest: ${plural(count, "problem")}`);
+  const what = result.anchor && !result.anchor.ok ? "is not the package that was recorded" : "does not match its manifest";
+  ctx.out(`${paint.red("✗")} ${path} ${what}: ${plural(count, "problem")}`);
   for (const file of result.changed) ctx.out(`  ${paint.red("changed")}  ${file}`);
   for (const file of result.missing) ctx.out(`  ${paint.red("missing")}  ${file}`);
   for (const file of result.added) ctx.out(`  ${paint.red("added")}    ${file}`);
@@ -374,8 +418,9 @@ async function verify(ctx, [path], { json }) {
   return EXIT.FAILED;
 }
 
-async function drill(ctx, [path], { keep, json }) {
+async function drill(ctx, [path], { expect, keep, json }) {
   if (!path) throw new UsageError("drill needs a package: handover drill <dir | file.tgz>");
+  const expected = expectedOf(expect);
   const source = resolve(ctx.cwd, path);
   try {
     await stat(source);
@@ -387,6 +432,7 @@ async function drill(ctx, [path], { keep, json }) {
   if (!json) ctx.out(paint.bold(`Restore drill: ${path}`));
   const result = await runDrill(source, {
     keep,
+    expect: expected,
     onStep: json
       ? undefined
       : (step) => {
@@ -407,7 +453,8 @@ async function drill(ctx, [path], { keep, json }) {
     if (v.ok && result.steps.length > 0) {
       // already reported step by step
     } else if (!v.ok) {
-      ctx.out(`  ${paint.red("✗")} restored copy does not match its manifest`);
+      const what = v.anchor && !v.anchor.ok ? "package is not the one that was recorded" : "restored copy does not match its manifest";
+      ctx.out(`  ${paint.red("✗")} ${what}`);
       for (const file of v.changed) ctx.out(`      changed  ${file}`);
       for (const file of v.missing) ctx.out(`      missing  ${file}`);
       for (const file of v.added) ctx.out(`      added    ${file}`);
@@ -416,7 +463,8 @@ async function drill(ctx, [path], { keep, json }) {
   }
   ctx.out("");
   if (result.ok) {
-    ctx.out(`${paint.green("Drill passed:")} restored into a clean folder, ${plural(result.verify.checked, "file")} verified, ${plural(result.steps.length, "step")} passed.`);
+    const anchor = result.verify.anchor ? `, the ${result.verify.anchor.matched} checksum the one expected` : "";
+    ctx.out(`${paint.green("Drill passed:")} restored into a clean folder, ${plural(result.verify.checked, "file")} verified${anchor}, ${plural(result.steps.length, "step")} passed.`);
   } else {
     ctx.out(`${paint.red("Drill failed:")} ${result.problem}`);
   }

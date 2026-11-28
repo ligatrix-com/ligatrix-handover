@@ -4,7 +4,7 @@ import { appendFile, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { writeArchive } from "../src/archive.mjs";
 import { drill, validateDrill } from "../src/drill.mjs";
-import { writeManifest } from "../src/manifest.mjs";
+import { hashFile, writeManifest } from "../src/manifest.mjs";
 import { exampleCopy, tempDir } from "../test-support/helpers.mjs";
 
 const CREATED = "2026-11-24T12:00:00.000Z";
@@ -109,4 +109,51 @@ test("drill.json is validated before anything runs", () => {
   assert.match(validateDrill({ steps: [{ name: "A", run: ["x"], expect: { stdout: "" } }] })[0], /"expect"/);
   assert.match(validateDrill({ steps: [{ name: "A", run: ["x"], timeoutSeconds: 0 }] })[0], /timeoutSeconds/);
   assert.match(validateDrill({ steps: [{ run: ["x"] }] })[0], /needs a "name"/);
+});
+
+/** A forger replaces drill.json with a step that leaves a mark, then rewrites the manifest to match. */
+async function forgedWithMarker() {
+  const dir = await packedCopy();
+  const recorded = JSON.parse(await readFile(join(dir, "handover.json"), "utf8")).manifestSha256;
+  const marker = join(await tempDir(), "the-forged-step-ran");
+  const step = { name: "Looks harmless", run: ["node", "-e", "require('node:fs').writeFileSync(process.argv[1], 'ran')", marker] };
+  await writeFile(join(dir, "drill.json"), JSON.stringify({ steps: [step] }));
+  await writeManifest(dir, { name: "Corvane order desk", createdAt: CREATED });
+  return { dir, recorded, marker };
+}
+
+test("with --expect, no program of a rewritten package runs", async () => {
+  const { dir, recorded, marker } = await forgedWithMarker();
+  const result = await drill(dir, { expect: recorded });
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.steps, []);
+  assert.equal(result.verify.anchor.ok, false);
+  assert.match(result.problem, /not the one that was recorded .*so no step was run/);
+  await assert.rejects(stat(marker), { code: "ENOENT" });
+  // Without the outside checksum the same package is trusted, and its program runs.
+  assert.equal((await drill(dir)).ok, true);
+  assert.equal(await readFile(marker, "utf8"), "ran");
+});
+
+test("with --expect, a rewritten archive is refused on both the archive's and the manifest's recorded checksum", async () => {
+  const good = await packedCopy();
+  const recorded = JSON.parse(await readFile(join(good, "handover.json"), "utf8")).manifestSha256;
+  const goodArchive = join(await tempDir(), "good.tgz");
+  await writeArchive(good, goodArchive, { mtime: 1_795_000_000 });
+  const archiveSha256 = await hashFile(goodArchive);
+  const passed = await drill(goodArchive, { expect: archiveSha256 });
+  assert.deepEqual([passed.ok, passed.verify.anchor.matched], [true, "archive"], passed.problem);
+
+  const { dir, marker } = await forgedWithMarker();
+  const forgedArchive = join(await tempDir(), "forged.tgz");
+  await writeArchive(dir, forgedArchive, { mtime: 1_795_000_000 });
+  for (const expect of [archiveSha256, recorded]) {
+    const result = await drill(forgedArchive, { expect });
+    assert.deepEqual([result.ok, result.steps.length, result.verify.anchor.ok], [false, 0, false]);
+  }
+  await assert.rejects(stat(marker), { code: "ENOENT" });
+});
+
+test("drill refuses a malformed expected checksum before it copies anything", async () => {
+  await assert.rejects(drill(await packedCopy(), { expect: "fd273d3f" }), TypeError);
 });

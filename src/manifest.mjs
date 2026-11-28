@@ -110,6 +110,38 @@ export function parseManifest(text) {
   return { entries, problems };
 }
 
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+
+/**
+ * A SHA-256 copied from outside the package (a contract, a ticket, a second
+ * system), lowercased. Throws a TypeError on anything that is not 64 hex digits.
+ */
+export function parseSha256(value) {
+  const hex = typeof value === "string" ? value.trim().toLowerCase() : "";
+  if (!SHA256_HEX.test(hex)) throw new TypeError("an expected checksum must be a SHA-256: 64 hexadecimal characters");
+  return hex;
+}
+
+/**
+ * Compare the checksum recorded outside the package with the package itself:
+ * the archive's bytes, when the package came as one, or the manifest's bytes.
+ * Never the checksum written in handover.json, which sits beside the files and
+ * can be rewritten with them.
+ */
+export function checkAnchor(expected, { manifestSha256, archiveSha256 = null }) {
+  const matched = archiveSha256 === expected ? "archive" : manifestSha256 === expected ? "manifest" : null;
+  return { ok: matched !== null, expected, matched, manifestSha256, archiveSha256 };
+}
+
+const short = (hash) => (hash ? `${hash.slice(0, 12)}…` : "none");
+
+function anchorProblem(anchor) {
+  const found = anchor.archiveSha256
+    ? `the archive's is ${short(anchor.archiveSha256)} and its manifest's is ${short(anchor.manifestSha256)}`
+    : `the manifest's is ${short(anchor.manifestSha256)}`;
+  return `expected sha256 ${short(anchor.expected)}, but ${found}`;
+}
+
 /** A relative path that stays inside the package. */
 export function isSafePath(path) {
   if (path.startsWith("/") || path.includes("\\") || path.includes("\0")) return false;
@@ -140,23 +172,42 @@ export async function writeManifest(dir, { name, createdAt }) {
  * Check every file in `dir` against its manifest.
  * Reports each file that changed, went missing or was added, and whether the
  * manifest still matches the checksum recorded in handover.json.
+ *
+ * Those checks catch damage and partial edits. They cannot catch someone who
+ * rewrites the files, the manifest and handover.json together, because all
+ * three sit in the same folder. `expect` closes that gap: the SHA-256 recorded
+ * outside the package, of the manifest or (with `archiveSha256`, the checksum
+ * of the archive this folder was extracted from) of the archive. The package
+ * fails unless one of them is exactly that value.
+ *
+ * @param {string} dir
+ * @param {{ expect?: string, archiveSha256?: string | null }} [options]
  */
-export async function verify(dir) {
-  const result = { ok: false, record: null, checked: 0, changed: [], missing: [], added: [], problems: [] };
+export async function verify(dir, { expect, archiveSha256 = null } = {}) {
+  const expected = expect === undefined ? undefined : parseSha256(expect);
+  const result = { ok: false, record: null, anchor: null, checked: 0, changed: [], missing: [], added: [], problems: [] };
 
-  let manifestText;
+  let manifestBytes;
   try {
-    manifestText = await readFile(join(dir, MANIFEST_FILE), "utf8");
+    manifestBytes = await readFile(join(dir, MANIFEST_FILE));
   } catch {
+    if (expected !== undefined) result.anchor = checkAnchor(expected, { manifestSha256: null, archiveSha256 });
     result.problems.push(`${MANIFEST_FILE} is missing: this folder was never packed with "handover pack"`);
     return result;
+  }
+  // Checksums are taken over the bytes on disk, never over a decoded copy.
+  const manifestSha256 = sha256(manifestBytes);
+  const manifestText = manifestBytes.toString("utf8");
+  if (expected !== undefined) {
+    result.anchor = checkAnchor(expected, { manifestSha256, archiveSha256 });
+    if (!result.anchor.ok) result.problems.push(anchorProblem(result.anchor));
   }
   try {
     result.record = JSON.parse(await readFile(join(dir, RECORD_FILE), "utf8"));
   } catch {
     result.problems.push(`${RECORD_FILE} is missing or not valid JSON`);
   }
-  if (result.record && result.record.manifestSha256 !== sha256(manifestText)) {
+  if (result.record && result.record.manifestSha256 !== manifestSha256) {
     result.problems.push(`${MANIFEST_FILE} does not match the checksum recorded in ${RECORD_FILE}: the manifest itself was edited`);
   }
 

@@ -7,9 +7,11 @@ import {
   RECORD_FILE,
   buildManifest,
   formatManifest,
+  hashFile,
   isSafePath,
   listFiles,
   parseManifest,
+  parseSha256,
   writeManifest,
   sha256,
   verify,
@@ -120,4 +122,82 @@ test(".git and node_modules are never part of the package", async () => {
   await writeFile(join(dir, "code/node_modules/x/index.js"), "");
   await writeFile(join(dir, "code/app.mjs"), "");
   assert.deepEqual(await listFiles(dir), ["code/app.mjs"]);
+});
+
+/**
+ * The forge a careful attacker would run on a packed folder: change the data,
+ * then rewrite its manifest line and handover.json's checksum to match, with
+ * this package's own functions. Everything inside the folder agrees again.
+ */
+async function forge(dir) {
+  await appendFile(join(dir, "data/orders.csv"), "SO-99999,2026-11-25,C-0001,PAL-1200,1,4250,open\n");
+  const fresh = await hashFile(join(dir, "data/orders.csv"));
+  const manifestPath = join(dir, MANIFEST_FILE);
+  const manifest = (await readFile(manifestPath, "utf8")).replace(/^[0-9a-f]{64}(?= {2}data\/orders\.csv$)/m, fresh);
+  await writeFile(manifestPath, manifest);
+  const recordPath = join(dir, RECORD_FILE);
+  const record = JSON.parse(await readFile(recordPath, "utf8"));
+  record.manifestSha256 = sha256(manifest);
+  await writeFile(recordPath, `${JSON.stringify(record, null, 2)}\n`);
+}
+
+test("a full rewrite of data, manifest and record passes plain verify: the folder cannot vouch for itself", async () => {
+  const { dir } = await packedCopy();
+  await forge(dir);
+  const result = await verify(dir);
+  assert.equal(result.ok, true);
+  assert.equal(result.anchor, null);
+});
+
+test("--expect with the manifest checksum recorded outside the package refuses the full rewrite", async () => {
+  const { dir, record } = await packedCopy();
+  const recorded = record.manifestSha256;
+  assert.equal((await verify(dir, { expect: recorded })).anchor.matched, "manifest");
+  await forge(dir);
+  const result = await verify(dir, { expect: recorded });
+  assert.equal(result.ok, false);
+  assert.deepEqual([result.anchor.ok, result.anchor.matched, result.anchor.expected], [false, null, recorded]);
+  assert.notEqual(result.anchor.manifestSha256, recorded);
+  assert.deepEqual([result.changed, result.missing, result.added], [[], [], []]);
+  assert.match(result.problems.join("\n"), new RegExp(`expected sha256 ${recorded.slice(0, 12)}…, but the manifest's is`));
+});
+
+test("--expect also refuses a package rewritten whole by writeManifest", async () => {
+  const { dir, record } = await packedCopy();
+  await rm(join(dir, "docs/runbook.md"));
+  await writeManifest(dir, { name: record.name, createdAt: record.createdAt });
+  assert.equal((await verify(dir)).ok, true);
+  assert.equal((await verify(dir, { expect: record.manifestSha256 })).ok, false);
+});
+
+test("--expect compares the manifest's bytes on disk, not the checksum handover.json carries", async () => {
+  const { dir } = await packedCopy();
+  await forge(dir);
+  const forgedRecord = JSON.parse(await readFile(join(dir, RECORD_FILE), "utf8"));
+  const result = await verify(dir, { expect: sha256(await readFile(join(dir, MANIFEST_FILE))) });
+  assert.equal(result.ok, true, "the forged folder's own value matches only because it is the same bytes");
+  assert.equal(result.anchor.manifestSha256, forgedRecord.manifestSha256);
+  await writeFile(join(dir, RECORD_FILE), JSON.stringify({ ...forgedRecord, manifestSha256: "0".repeat(64) }));
+  const lied = await verify(dir, { expect: "0".repeat(64) });
+  assert.deepEqual([lied.ok, lied.anchor.ok], [false, false]);
+});
+
+test("--expect accepts the archive's checksum when the folder came from that archive", async () => {
+  const { dir, record } = await packedCopy();
+  const archive = "a".repeat(64);
+  const result = await verify(dir, { expect: archive.toUpperCase(), archiveSha256: archive });
+  assert.deepEqual([result.ok, result.anchor.matched], [true, "archive"]);
+  const wrong = await verify(dir, { expect: "b".repeat(64), archiveSha256: archive });
+  assert.equal(wrong.ok, false);
+  assert.match(wrong.problems.join("\n"), /but the archive's is aaaaaaaaaaaa… and its manifest's is /);
+  assert.equal((await verify(dir, { expect: record.manifestSha256, archiveSha256: archive })).anchor.matched, "manifest");
+});
+
+test("an expected checksum must be 64 hexadecimal characters", async () => {
+  assert.equal(parseSha256(` ${"AB".repeat(32)}\n`), "ab".repeat(32));
+  for (const bad of ["", "abc", "g".repeat(64), "a".repeat(63), "a".repeat(65), undefined, 42]) {
+    assert.throws(() => parseSha256(bad), TypeError, String(bad));
+  }
+  const { dir } = await packedCopy();
+  await assert.rejects(verify(dir, { expect: "not-a-checksum" }), TypeError);
 });

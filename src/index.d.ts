@@ -132,9 +132,24 @@ export interface PackageRecord {
   manifestSha256: string;
 }
 
+/** The comparison with a checksum recorded outside the package (`expect`). */
+export interface AnchorResult {
+  ok: boolean;
+  /** The SHA-256 recorded outside the package, lowercased. */
+  expected: string;
+  /** Which checksum matched it, or null when none did. */
+  matched: "archive" | "manifest" | null;
+  /** SHA-256 of MANIFEST.sha256's bytes on disk, or null when it is missing. */
+  manifestSha256: string | null;
+  /** SHA-256 of the archive the package came in, when it came as one. */
+  archiveSha256: string | null;
+}
+
 export interface VerifyResult {
   ok: boolean;
   record: PackageRecord | null;
+  /** Null unless `expect` was given. */
+  anchor: AnchorResult | null;
   checked: number;
   changed: string[];
   missing: string[];
@@ -150,7 +165,17 @@ export declare function parseManifest(text: string): {
   problems: { line: number; message: string }[];
 };
 export declare function writeManifest(dir: string, options: { name: string; createdAt: string }): Promise<PackageRecord>;
-export declare function verify(dir: string): Promise<VerifyResult>;
+/** Lowercase a SHA-256 copied from outside the package; throws a TypeError unless it is 64 hex digits. */
+export declare function parseSha256(value: unknown): string;
+/**
+ * Check every file against the manifest. Without `expect`, a deliberate rewrite of the files, the manifest and
+ * handover.json together passes; with `expect` (the archive's or the manifest's SHA-256, recorded outside the
+ * package) it fails.
+ */
+export declare function verify(
+  dir: string,
+  options?: { expect?: string; archiveSha256?: string | null },
+): Promise<VerifyResult>;
 
 // One-file archive (.tgz, ustar)
 
@@ -196,5 +221,5 @@ export interface DrillResult {
 export declare function validateDrill(drill: unknown): string[];
 export declare function drill(
   source: string,
-  options?: { keep?: boolean; onStep?: (result: StepResult) => void },
+  options?: { keep?: boolean; expect?: string; onStep?: (result: StepResult) => void },
 ): Promise<DrillResult>;

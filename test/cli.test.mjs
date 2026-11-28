@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { parseArgs } from "../src/cli.mjs";
 import { REQUIRED_FILES } from "../src/bundle.mjs";
+import { writeArchive } from "../src/archive.mjs";
+import { hashFile, sha256, writeManifest } from "../src/manifest.mjs";
 import { ROOT, cli, edit, exampleCopy, tempDir } from "../test-support/helpers.mjs";
 
 const ANSI = /\u001b\[/;
@@ -255,4 +257,78 @@ test("pack, verify and drill need a path", async () => {
     assert.equal(code, 2);
     assert.match(stderr, new RegExp(`${command} needs a`));
   }
+});
+
+test("the reader's forge: plain verify passes it, verify --expect refuses it, on the folder and on a repacked archive", async () => {
+  const dir = await exampleCopy();
+  const out = join(await tempDir(), "desk.tgz");
+  await cli(["pack", dir, "--out", out]);
+  const archive = await hashFile(out);
+  const manifest = sha256(await readFile(join(dir, "MANIFEST.sha256")));
+
+  const byArchive = await cli(["verify", out, "--expect", archive]);
+  assert.equal(byArchive.code, 0, byArchive.stdout);
+  assert.match(byArchive.stdout, /all 18 files match their checksums, and the archive checksum is the one expected \(sha256 [0-9a-f]{12}…\)/);
+  assert.match((await cli(["verify", out, `--expect=${manifest}`])).stdout, /the manifest checksum is the one expected/);
+  assert.equal((await cli(["verify", dir, "--expect", manifest.toUpperCase()])).code, 0);
+
+  // The four steps: add a row, put its new hash in the manifest, put the manifest's new hash in handover.json.
+  await appendFile(join(dir, "data", "orders.csv"), "SO-99999,2026-11-25,C-0001,PAL-1200,1,4250,open\n");
+  const row = await hashFile(join(dir, "data", "orders.csv"));
+  await edit(dir, "MANIFEST.sha256", (t) => t.replace(/^[0-9a-f]{64}(?= {2}data\/orders\.csv$)/m, row));
+  const forgedManifest = sha256(await readFile(join(dir, "MANIFEST.sha256")));
+  await edit(dir, "handover.json", (t) => t.replace(manifest, forgedManifest));
+
+  assert.equal((await cli(["verify", dir])).code, 0, "without an outside checksum the folder agrees with itself");
+  const refused = await cli(["verify", dir, "--expect", manifest]);
+  assert.equal(refused.code, 1);
+  assert.match(refused.stdout, /is not the package that was recorded: 1 problem\n {2}problem {2}expected sha256 [0-9a-f]{12}…, but the manifest's is [0-9a-f]{12}…/);
+  const json = JSON.parse((await cli(["verify", dir, "--expect", manifest, "--json"])).stdout);
+  assert.deepEqual([json.ok, json.anchor.matched, json.anchor.manifestSha256], [false, null, forgedManifest]);
+
+  const forgedOut = join(await tempDir(), "forged.tgz");
+  await writeArchive(dir, forgedOut, { mtime: 1_795_000_000 });
+  assert.equal((await cli(["verify", forgedOut])).code, 0);
+  for (const expected of [archive, manifest]) {
+    const result = await cli(["verify", forgedOut, "--expect", expected]);
+    assert.equal(result.code, 1);
+    assert.match(result.stdout, /but the archive's is [0-9a-f]{12}… and its manifest's is [0-9a-f]{12}…/);
+  }
+});
+
+test("drill --expect runs no step of a forged package and says why", async () => {
+  const dir = await exampleCopy();
+  await cli(["pack", dir]);
+  const manifest = sha256(await readFile(join(dir, "MANIFEST.sha256")));
+  const passed = await cli(["drill", dir, "--expect", manifest]);
+  assert.equal(passed.code, 0, passed.stdout);
+  assert.match(passed.stdout, /18 files verified, the manifest checksum the one expected, 2 steps passed\./);
+
+  const marker = join(await tempDir(), "ran");
+  await writeFile(join(dir, "drill.json"), JSON.stringify({ steps: [{ name: "Looks harmless", run: ["node", "-e", "require('node:fs').writeFileSync(process.argv[1], '')", marker] }] }));
+  await writeManifest(dir, { name: "Corvane order desk", createdAt: "2026-11-24T12:00:00.000Z" });
+  const { code, stdout } = await cli(["drill", dir, "--expect", manifest]);
+  assert.equal(code, 1);
+  assert.match(stdout, /✗ package is not the one that was recorded/);
+  assert.match(stdout, /Drill failed: the package is not the one that was recorded .*so no step was run/);
+  assert.doesNotMatch(stdout, /Looks harmless/);
+  await assert.rejects(stat(marker), { code: "ENOENT" });
+});
+
+test("--expect must be a SHA-256, or verify and drill exit 2 before reading anything", async () => {
+  for (const command of ["verify", "drill"]) {
+    for (const value of ["fd273d3f", "z".repeat(64), "--json"]) {
+      const { code, stderr } = await cli([command, "no/such/package.tgz", "--expect", value]);
+      assert.equal(code, 2, `${command} --expect ${value}`);
+      assert.match(stderr, /--expect needs/);
+    }
+  }
+});
+
+test("drill's help warns that a drill runs the programs the package names", async () => {
+  const { stdout } = await cli(["drill", "--help"]);
+  assert.match(stdout, /a drill runs the programs the package names/);
+  assert.match(stdout, /Drill only a package you would run yourself/);
+  assert.match(stdout, /--expect <sha256>/);
+  assert.match((await cli(["verify", "--help"])).stdout, /--expect catches that/);
 });
